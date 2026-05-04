@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cinematic Gesture Christmas Tree</title>
+<style>
+body { margin: 0; overflow: hidden; background: #050a0f; font-family: 'Segoe UI', 'Optima', sans-serif; }
+#container { width: 100vw; height: 100vh; }
+#ui-header {
+position: absolute; top: 40px; left: 50%; transform: translateX(-50%);
+color: #d4af37; text-align: center; pointer-events: none; z-index: 10;
+width: 100%;
+}
+#ui-header h1 {
+margin: 0; letter-spacing: 12px; font-size: 3rem; font-weight: 300;
+text-shadow: 0 0 30px rgba(212, 175, 55, 0.6);
+}
+#ui-header h2 {
+margin: 15px 0 0; letter-spacing: 4px; font-size: 1.1rem; opacity: 0.8; font-weight: 400;
+text-transform: uppercase;
+}
+
+#status-container {
+position: absolute; bottom: 30px; left: 30px; color: #d4af37;
+font-size: 0.75rem; letter-spacing: 2px; text-transform: uppercase; opacity: 0.7;
+}
+
+#video-container {
+position: absolute; bottom: 20px; right: 20px; width: 180px; height: 135px;
+border: 1px solid rgba(212, 175, 55, 0.4); border-radius: 12px; overflow: hidden;
+transform: scaleX(-1); background: #000; z-index: 20;
+box-shadow: 0 0 20px rgba(0,0,0,0.5);
+}
+canvas.output_canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0.8; }
+#loading {
+position: fixed; inset: 0; background: #050a0f; display: flex;
+flex-direction: column; align-items: center; justify-content: center;
+color: #d4af37; z-index: 100; transition: opacity 1.5s;
+}
+.spinner { width: 50px; height: 50px; border: 2px solid #1a2a3a; border-top: 2px solid #d4af37; border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 25px; }
+@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<div id="loading">
+<div class="spinner"></div>
+<div style="letter-spacing: 4px; font-size: 0.9rem;">CRAFTING HOLIDAY MAGIC</div>
+</div>
+
+<div id="ui-header">
+<h1>MERRY CHRISTMAS</h1>
+<h2>Thank you for the past 18 years!</h2>
+</div>
+
+<div id="status-container">
+System: <span id="status">Syncing...</span> | Mode: <span id="mode-display">Tree</span> | Active: <span id="photo-index">None</span>
+</div>
+
+<div id="video-container">
+<video id="input_video" style="display:none"></video>
+<canvas class="output_canvas"></canvas>
+</div>
+
+<div id="container"></div>
+
+<!-- Libraries -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+
+<script>
+/**
+* CONFIG & ASSETS
+*/
+const PHOTO_URLS = [
+'WechatIMG1751.jpeg',
+'WechatIMG1752.jpeg',
+'WechatIMG1753.jpeg',
+'WechatIMG1755.jpeg',
+'WechatIMG1756.jpeg'
+];
+
+let scene, camera, renderer, clock;
+let particles, trunkParticles, photoGroup, starGroup, environmentParticles;
+let spiralParticles, ornamentParticles;
+let solidOrnamentGroup, presentGroup;
+
+let targetState = 'TREE';
+let currentFocusIdx = -1;
+let isPinchingCurrently = false;
+let handRotation = { x: 0, y: 0 };
+let lerpFactor = 0.05;
+
+const PARTICLE_COUNT = 9000;
+const TRUNK_PARTICLE_COUNT = 1500;
+const STAR_PARTICLE_COUNT = 1200;
+const ENV_PARTICLE_COUNT = 4500;
+const SPIRAL_PARTICLE_COUNT = 2000;
+const ORNAMENT_COUNT = 200; // Reduced count for better spacing
+const PHOTO_COUNT = PHOTO_URLS.length;
+
+async function init() {
+scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x050a0f, 0.001);
+
+camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 1, 4000);
+camera.position.set(0, 100, 600);
+
+renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setClearColor(0x050a0f);
+document.getElementById('container').appendChild(renderer.domElement);
+
+clock = new THREE.Clock();
+
+setupLights();
+await createTreeParticles();
+createTrunkParticles();
+createParticleStar();
+createEnvironmentParticles();
+createPhotoCloud();
+createGoldenSpiral();
+createOrnaments();
+createSolidOrnaments(); 
+createPresents();
+setupHandTracking();
+
+window.addEventListener('resize', onWindowResize);
+animate();
+setTimeout(() => {
+document.getElementById('loading').style.opacity = '0';
+setTimeout(() => document.getElementById('loading').remove(), 1500);
+}, 3000);
+}
+
+function setupLights() {
+scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+const goldLight = new THREE.PointLight(0xd4af37, 1.5, 1000);
+goldLight.position.set(0, 300, 150);
+scene.add(goldLight);
+
+const spotLight = new THREE.SpotLight(0xffffff, 1.2, 1500, Math.PI / 4);
+spotLight.position.set(100, 400, 300);
+scene.add(spotLight);
+}
+
+function createTrunkParticles() {
+const treePositions = new Float32Array(TRUNK_PARTICLE_COUNT * 3);
+const scatterPositions = new Float32Array(TRUNK_PARTICLE_COUNT * 3);
+const colors = new Float32Array(TRUNK_PARTICLE_COUNT * 3);
+
+for (let i = 0; i < TRUNK_PARTICLE_COUNT; i++) {
+const h = Math.random() * 70;
+const r = 18 + Math.random() * 5;
+const angle = Math.random() * Math.PI * 2;
+treePositions[i * 3] = Math.cos(angle) * r;
+treePositions[i * 3 + 1] = h - 170;
+treePositions[i * 3 + 2] = Math.sin(angle) * r;
+
+const dist = 400 + Math.random() * 500;
+scatterPositions[i * 3] = (Math.random() - 0.5) * dist * 2;
+scatterPositions[i * 3 + 1] = (Math.random() - 0.5) * dist * 2;
+scatterPositions[i * 3 + 2] = (Math.random() - 0.5) * dist * 2;
+
+const col = new THREE.Color(0x2d1b0f).addScalar(Math.random() * 0.1);
+colors[i * 3] = col.r; colors[i * 3 + 1] = col.g; colors[i * 3 + 2] = col.b;
+}
+
+const geo = new THREE.BufferGeometry();
+geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(treePositions), 3));
+geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+trunkParticles = new THREE.Points(geo, new THREE.PointsMaterial({
+size: 2.8, vertexColors: true, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending
+}));
+trunkParticles.userData = { treePositions, scatterPositions };
+scene.add(trunkParticles);
+}
+
+async function createTreeParticles() {
+const treePositions = new Float32Array(PARTICLE_COUNT * 3);
+const scatterPositions = new Float32Array(PARTICLE_COUNT * 3);
+const colors = new Float32Array(PARTICLE_COUNT * 3);
+
+for (let i = 0; i < PARTICLE_COUNT; i++) {
+const h = Math.random() * 340;
+const r = (340 - h) * 0.45 * Math.sqrt(Math.random());
+const angle = Math.random() * Math.PI * 2;
+treePositions[i * 3] = Math.cos(angle) * r;
+treePositions[i * 3 + 1] = h - 100;
+treePositions[i * 3 + 2] = Math.sin(angle) * r;
+
+const dist = 500 + Math.random() * 700;
+const phi = Math.acos(-1 + (2 * i) / PARTICLE_COUNT);
+const theta = Math.sqrt(PARTICLE_COUNT * Math.PI) * phi;
+scatterPositions[i * 3] = Math.cos(theta) * Math.sin(phi) * dist;
+scatterPositions[i * 3 + 1] = Math.sin(theta) * Math.sin(phi) * dist;
+scatterPositions[i * 3 + 2] = Math.cos(phi) * dist;
+
+let col = new THREE.Color(0x063315);
+const rVal = Math.random();
+if (rVal > 0.9) col = new THREE.Color(0x0a4d1d);
+if (rVal > 0.98) col = new THREE.Color(0xffffff);
+colors[i * 3] = col.r; colors[i * 3 + 1] = col.g; colors[i * 3 + 2] = col.b;
+}
+
+const geo = new THREE.BufferGeometry();
+geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(treePositions), 3));
+geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+particles = new THREE.Points(geo, new THREE.PointsMaterial({
+size: 2.2, vertexColors: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending
+}));
+particles.userData = { treePositions, scatterPositions };
+scene.add(particles);
+}
+
+function createGoldenSpiral() {
+const treePositions = new Float32Array(SPIRAL_PARTICLE_COUNT * 3);
+const scatterPositions = new Float32Array(SPIRAL_PARTICLE_COUNT * 3);
+
+for (let i = 0; i < SPIRAL_PARTICLE_COUNT; i++) {
+const t = i / SPIRAL_PARTICLE_COUNT;
+const h = t * 340;
+const angle = t * Math.PI * 18;
+const r = (340 - h) * 0.46;
+treePositions[i * 3] = Math.cos(angle) * r;
+treePositions[i * 3 + 1] = h - 100;
+treePositions[i * 3 + 2] = Math.sin(angle) * r;
+
+scatterPositions[i * 3] = (Math.random() - 0.5) * 1500;
+scatterPositions[i * 3 + 1] = (Math.random() - 0.5) * 1500;
+scatterPositions[i * 3 + 2] = (Math.random() - 0.5) * 1500;
+}
+
+const geo = new THREE.BufferGeometry();
+geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(treePositions), 3));
+spiralParticles = new THREE.Points(geo, new THREE.PointsMaterial({
+color: 0xffd700, size: 3.5, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending
+}));
+spiralParticles.userData = { treePositions, scatterPositions };
+scene.add(spiralParticles);
+}
+
+function createOrnaments() {
+const treePositions = new Float32Array(ORNAMENT_COUNT * 3);
+const scatterPositions = new Float32Array(ORNAMENT_COUNT * 3);
+const colors = new Float32Array(ORNAMENT_COUNT * 3);
+
+const placedPositions = [];
+const minDist = 22.0; // Collision distance for glowing particles
+
+let i = 0;
+let attempts = 0;
+while (i < ORNAMENT_COUNT && attempts < 2000) {
+attempts++;
+// Weighted distribution: random^(0.6) pushes values towards the bottom (higher hFactor)
+// Subtracting from 1.0 to ensure h goes from 0 to 320 where 320 is top.
+// Wait, actually h - 100 means -100 is base and 240 is top.
+// Let's use hFactor = random^(0.5) to favor higher values (closer to base).
+const hFactor = Math.pow(Math.random(), 0.55); 
+const h = (1.0 - hFactor) * 310; // h is now lower on average
+const r = (320 - h) * 0.45;
+const angle = Math.random() * Math.PI * 2;
+const x = Math.cos(angle) * (r + 2);
+const y = h - 100;
+const z = Math.sin(angle) * (r + 2);
+
+const tooClose = placedPositions.some(p => Math.hypot(p.x - x, p.y - y, p.z - z) < minDist);
+if (!tooClose) {
+treePositions[i * 3] = x;
+treePositions[i * 3 + 1] = y;
+treePositions[i * 3 + 2] = z;
+
+scatterPositions[i * 3] = (Math.random() - 0.5) * 2000;
+scatterPositions[i * 3 + 1] = (Math.random() - 0.5) * 2000;
+scatterPositions[i * 3 + 2] = (Math.random() - 0.5) * 2000;
+
+placedPositions.push({x, y, z});
+i++;
+}
+}
+
+const geo = new THREE.BufferGeometry();
+geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(treePositions), 3));
+geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+ornamentParticles = new THREE.Points(geo, new THREE.PointsMaterial({
+size: 5.0, vertexColors: true, transparent: true, opacity: 1.0, blending: THREE.AdditiveBlending
+}));
+ornamentParticles.userData = { treePositions, scatterPositions };
+scene.add(ornamentParticles);
+}
+
+function createSolidOrnaments() {
+solidOrnamentGroup = new THREE.Group();
+const TARGET_COUNT = 65;
+const matShininess = 80;
+const minDist = 35.0; // Collision buffer for physical meshes
+
+const redMat = new THREE.MeshPhongMaterial({ color: 0xee0000, shininess: matShininess });
+const greenMat = new THREE.MeshPhongMaterial({ color: 0x00aa00, shininess: matShininess });
+const whiteMat = new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: matShininess });
+
+const placed = [];
+let count = 0;
+let attempts = 0;
+
+while (count < TARGET_COUNT && attempts < 3000) {
+attempts++;
+// Use exponential factor to keep ornaments away from the tip (h=300)
+const hFactor = Math.pow(Math.random(), 0.5); 
+const h = (1.0 - hFactor) * 290; 
+const r = (300 - h) * 0.45;
+const angle = Math.random() * Math.PI * 2;
+const pos = new THREE.Vector3(Math.cos(angle) * (r + 5), h - 100, Math.sin(angle) * (r + 5));
+
+const tooClose = placed.some(p => p.distanceTo(pos) < minDist);
+if (!tooClose) {
+placed.push(pos);
+let mesh;
+const type = count % 3; 
+// 
+if (type === 0) { // Ball
+const isRed = Math.random() > 0.5;
+mesh = new THREE.Mesh(new THREE.SphereGeometry(4.8, 16, 16), isRed ? redMat : greenMat);
+const topper = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 2.5, 8), new THREE.MeshPhongMaterial({color: 0xd4af37}));
+topper.position.y = 4.8;
+mesh.add(topper);
+} else if (type === 1) { // Stocking
+const stocking = new THREE.Group();
+const body = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 10, 8), redMat);
+const foot = new THREE.Mesh(new THREE.SphereGeometry(4, 8, 8), redMat);
+foot.position.y = -5; foot.position.x = 3; foot.scale.set(1.4, 1, 1);
+const trim = new THREE.Mesh(new THREE.TorusGeometry(3.2, 1, 8, 12), whiteMat);
+trim.rotation.x = Math.PI/2; trim.position.y = 5;
+stocking.add(body, foot, trim);
+mesh = stocking;
+mesh.scale.set(0.9, 0.9, 0.9);
+} else { // Candy Cane
+const cane = new THREE.Group();
+for(let j=0; j<8; j++) {
+const seg = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 2.2, 8), j % 2 === 0 ? redMat : whiteMat);
+seg.position.y = (j * 2.2) - 6; cane.add(seg);
+}
+const curve = new THREE.Mesh(new THREE.TorusGeometry(3.2, 1.3, 8, 12, Math.PI), redMat);
+curve.position.y = 10; curve.position.x = -3.2;
+cane.add(curve);
+mesh = cane;
+mesh.scale.set(0.8, 0.8, 0.8);
+}
+
+mesh.position.copy(pos);
+mesh.rotation.y = Math.random() * Math.PI;
+mesh.userData = { 
+treePos: pos.clone(), 
+scatterPos: new THREE.Vector3((Math.random()-0.5)*1800, (Math.random()-0.5)*1800, (Math.random()-0.5)*1800) 
+};
+solidOrnamentGroup.add(mesh);
+count++;
+}
+}
+scene.add(solidOrnamentGroup);
+}
+
+function createPresents() {
+presentGroup = new THREE.Group();
+const colors = [0xff0000, 0xffffff, 0x0000ff];
+const goldMat = new THREE.MeshPhongMaterial({ color: 0xd4af37, shininess: 120 });
+const count = 10;
+
+for (let i = 0; i < count; i++) {
+const pGroup = new THREE.Group();
+const w = 25 + Math.random() * 25;
+const h = 15 + Math.random() * 20;
+const d = 25 + Math.random() * 25;
+
+const box = new THREE.Mesh(
+new THREE.BoxGeometry(w, h, d),
+new THREE.MeshPhongMaterial({ color: colors[i % 3], shininess: 80 })
+);
+
+const rib1 = new THREE.Mesh(new THREE.BoxGeometry(w + 1, h + 1, d * 0.15), goldMat);
+const rib2 = new THREE.Mesh(new THREE.BoxGeometry(w * 0.15, h + 1, d + 1), goldMat);
+
+const bow = new THREE.Group();
+const knot = new THREE.Mesh(new THREE.SphereGeometry(3, 8, 8), goldMat);
+const l1 = new THREE.Mesh(new THREE.SphereGeometry(5, 8, 8), goldMat);
+const l2 = new THREE.Mesh(new THREE.SphereGeometry(5, 8, 8), goldMat);
+l1.scale.set(1.5, 1, 0.5); l2.scale.set(1.5, 1, 0.5);
+l1.position.x = 5; l2.position.x = -5;
+bow.add(knot, l1, l2);
+bow.position.y = h/2 + 1.5;
+
+pGroup.add(box, rib1, rib2, bow);
+
+const angle = (i / count) * Math.PI * 2;
+const radius = 80 + (i % 2 === 0 ? 35 : 0);
+const x = Math.cos(angle) * radius;
+const z = Math.sin(angle) * radius;
+
+pGroup.position.set(x, -165, z);
+pGroup.rotation.y = angle + Math.PI/2;
+
+pGroup.userData = { 
+treePos: pGroup.position.clone(), 
+scatterPos: new THREE.Vector3((Math.random()-0.5)*2000, (Math.random()-0.5)*2000, (Math.random()-0.5)*2000) 
+};
+presentGroup.add(pGroup);
+}
+scene.add(presentGroup);
+}
+
+function createParticleStar() {
+starGroup = new THREE.Group();
+const treePositions = new Float32Array(STAR_PARTICLE_COUNT * 3);
+const scatterPositions = new Float32Array(STAR_PARTICLE_COUNT * 3);
+
+const outerRadius = 35;
+const innerRadius = 15;
+
+for (let i = 0; i < STAR_PARTICLE_COUNT; i++) {
+const angle = Math.random() * Math.PI * 2;
+const segment = Math.floor((angle / (Math.PI * 2)) * 10);
+const rBase = segment % 2 === 0 ? outerRadius : innerRadius;
+const nextRBase = (segment + 1) % 2 === 0 ? outerRadius : innerRadius;
+const t = (angle % (Math.PI / 5)) / (Math.PI / 5);
+const r = (rBase + (nextRBase - rBase) * t) * Math.sqrt(Math.random());
+treePositions[i * 3] = Math.cos(angle - Math.PI/2) * r;
+treePositions[i * 3 + 1] = 240 + (Math.sin(angle - Math.PI/2) * r);
+treePositions[i * 3 + 2] = (Math.random() - 0.5) * 12;
+
+const dist = 600 + Math.random() * 300;
+const theta = Math.random() * Math.PI * 2;
+const phi = Math.random() * Math.PI;
+scatterPositions[i * 3] = dist * Math.sin(phi) * Math.cos(theta);
+scatterPositions[i * 3 + 1] = dist * Math.sin(phi) * Math.sin(theta);
+scatterPositions[i * 3 + 2] = dist * Math.cos(phi);
+}
+
+const geo = new THREE.BufferGeometry();
+geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(treePositions), 3));
+const mat = new THREE.PointsMaterial({ color: 0xffe066, size: 3.5, transparent: true, opacity: 1.0, blending: THREE.AdditiveBlending });
+const starPoints = new THREE.Points(geo, mat);
+starGroup.add(starPoints);
+starGroup.userData = { treePositions, scatterPositions };
+scene.add(starGroup);
+}
+
+function createEnvironmentParticles() {
+const geo = new THREE.BufferGeometry();
+const positions = new Float32Array(ENV_PARTICLE_COUNT * 3);
+const colors = new Float32Array(ENV_PARTICLE_COUNT * 3);
+const speeds = new Float32Array(ENV_PARTICLE_COUNT);
+
+for (let i = 0; i < ENV_PARTICLE_COUNT; i++) {
+positions[i * 3] = (Math.random() - 0.5) * 2500;
+positions[i * 3 + 1] = (Math.random() - 0.5) * 2000;
+positions[i * 3 + 2] = (Math.random() - 0.5) * 2500;
+const isGold = Math.random() > 0.8;
+const col = isGold ? new THREE.Color(0xffd700) : new THREE.Color(0xffffff);
+colors[i * 3] = col.r; colors[i * 3 + 1] = col.g; colors[i * 3 + 2] = col.b;
+speeds[i] = 1.8 + Math.random() * 2.5;
+}
+
+geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+environmentParticles = new THREE.Points(geo, new THREE.PointsMaterial({ size: 3.5, vertexColors: true, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending }));
+environmentParticles.userData = { speeds };
+scene.add(environmentParticles);
+}
+
+function createPhotoCloud() {
+photoGroup = new THREE.Group();
+const loader = new THREE.TextureLoader();
+const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+
+PHOTO_URLS.forEach((url, i) => {
+loader.load(url, (tex) => {
+tex.anisotropy = maxAnisotropy;
+tex.minFilter = THREE.LinearFilter;
+tex.magFilter = THREE.LinearFilter;
+const aspect = tex.image.width / tex.image.height;
+const targetHeight = 110;
+const targetWidth = targetHeight * aspect;
+
+const mesh = new THREE.Mesh(
+new THREE.PlaneGeometry(targetWidth, targetHeight),
+new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, transparent: true })
+);
+mesh.userData = {
+orbitAngle: (i / PHOTO_COUNT) * Math.PI * 2,
+orbitRadius: 220,
+orbitY: (Math.random() - 0.5) * 180 + 60,
+scatterPos: new THREE.Vector3((Math.random()-0.5)*1200, (Math.random()-0.5)*1200, (Math.random()-0.5)*1200)
+};
+photoGroup.add(mesh);
+});
+});
+scene.add(photoGroup);
+}
+
+function setupHandTracking() {
+const videoElement = document.getElementById('input_video');
+const canvasElement = document.getElementsByClassName('output_canvas')[0];
+const canvasCtx = canvasElement.getContext('2d');
+
+const hands = new Hands({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
+hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.75, minTrackingConfidence: 0.75 });
+
+hands.onResults((results) => {
+canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+if (results.multiHandLandmarks?.length > 0) {
+const landmarks = results.multiHandLandmarks[0];
+drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, {color: '#d4af37', lineWidth: 1.5});
+processGestures(landmarks);
+} else {
+isPinchingCurrently = false;
+}
+});
+
+const camera_utils = new Camera(videoElement, { onFrame: async () => { await hands.send({image: videoElement}); }, width: 240, height: 180 });
+camera_utils.start();
+}
+
+function processGestures(landmarks) {
+const dist = (p1, p2) => Math.hypot(p1.x - p2.x, p1.y - p2.y);
+const p = landmarks;
+const isFist = [8, 12, 16, 20].every(idx => dist(p[idx], p[0]) < 0.22);
+const isGrabbing = dist(p[4], p[8]) < 0.06;
+const isPalm = [8, 12, 16, 20].every(idx => dist(p[idx], p[0]) > 0.38);
+const isPinching = dist(p[4], p[8]) < 0.08 && [12, 16, 20].every(idx => dist(p[idx], p[0]) > 0.3);
+
+if (isFist) targetState = 'TREE';
+else if (isPalm) targetState = 'SCATTER';
+else if (isGrabbing) targetState = 'FOCUS';
+
+if (targetState !== 'TREE') {
+if (isPinching) isPinchingCurrently = true;
+else if (isPinchingCurrently) {
+currentFocusIdx = (currentFocusIdx + 1) % photoGroup.children.length;
+isPinchingCurrently = false;
+}
+}
+
+document.getElementById('status').innerText = isPinchingCurrently ? "Pinching..." : "Active";
+document.getElementById('mode-display').innerText = targetState;
+document.getElementById('photo-index').innerText = currentFocusIdx !== -1 ? `Memory ${currentFocusIdx + 1}` : "None";
+handRotation.x = (p[9].x - 0.5) * 2;
+handRotation.y = (p[9].y - 0.5) * 2;
+}
+
+function animate() {
+requestAnimationFrame(animate);
+const time = clock.getElapsedTime();
+
+const rotSpeed = targetState === 'TREE' ? 0.006 : 0.0015;
+[particles, trunkParticles, starGroup, spiralParticles, ornamentParticles, solidOrnamentGroup, presentGroup].forEach(sys => {
+if (!sys) return;
+sys.rotation.y += rotSpeed + handRotation.x * 0.03;
+if (targetState !== 'TREE') sys.rotation.x += handRotation.y * 0.02;
+else sys.rotation.x *= 0.95;
+});
+
+animateEnvironment(time);
+animateOrnaments(time);
+if (particles) updateParticles(particles);
+if (trunkParticles) updateParticles(trunkParticles);
+if (spiralParticles) updateParticles(spiralParticles);
+if (ornamentParticles) updateParticles(ornamentParticles);
+if (starGroup && starGroup.children[0]) updateParticles(starGroup.children[0]);
+if (photoGroup) updatePhotos(time);
+
+[solidOrnamentGroup, presentGroup].forEach(group => {
+if (!group) return;
+group.children.forEach(mesh => {
+const targetPos = targetState === 'TREE' ? mesh.userData.treePos : mesh.userData.scatterPos;
+mesh.position.lerp(targetPos, 0.05);
+});
+});
+
+renderer.render(scene, camera);
+}
+
+function animateEnvironment(time) {
+if (!environmentParticles) return;
+const pos = environmentParticles.geometry.attributes.position.array;
+const speeds = environmentParticles.userData.speeds;
+for (let i = 0; i < ENV_PARTICLE_COUNT; i++) {
+const idx = i * 3;
+pos[idx+1] -= speeds[i];
+pos[idx] += Math.sin(time * 0.5 + i) * 0.4;
+if (pos[idx+1] < -800) {
+pos[idx+1] = 800;
+pos[idx] = (Math.random() - 0.5) * 2500;
+}
+}
+environmentParticles.geometry.attributes.position.needsUpdate = true;
+}
+
+function animateOrnaments(time) {
+if (!ornamentParticles) return;
+const colors = ornamentParticles.geometry.attributes.color.array;
+const gold = new THREE.Color(0xffd700);
+const pink = new THREE.Color(0xff69b4);
+const blue = new THREE.Color(0x00bfff);
+for (let i = 0; i < ORNAMENT_COUNT; i++) {
+const idx = i * 3;
+const cycle = (Math.sin(time * 0.5 + i * 0.2) + 1) / 2;
+let finalCol;
+if (cycle < 0.33) {
+finalCol = gold.clone().lerp(pink, cycle * 3);
+} else if (cycle < 0.66) {
+finalCol = pink.clone().lerp(blue, (cycle - 0.33) * 3);
+} else {
+finalCol = blue.clone().lerp(gold, (cycle - 0.66) * 3);
+}
+colors[idx] = finalCol.r;
+colors[idx+1] = finalCol.g;
+colors[idx+2] = finalCol.b;
+}
+ornamentParticles.geometry.attributes.color.needsUpdate = true;
+}
+
+function updateParticles(system) {
+if (!system.geometry.attributes.position) return;
+const pos = system.geometry.attributes.position.array;
+const ud = (system === starGroup?.children[0]) ? starGroup.userData : system.userData;
+const targetArr = targetState === 'TREE' ? ud.treePositions : ud.scatterPositions;
+if (!targetArr) return;
+
+for (let i = 0; i < pos.length; i++) {
+pos[i] += (targetArr[i] - pos[i]) * lerpFactor;
+}
+system.geometry.attributes.position.needsUpdate = true;
+}
+
+function updatePhotos(time) {
+photoGroup.children.forEach((mesh, i) => {
+const ud = mesh.userData;
+if (targetState === 'TREE') {
+const angle = ud.orbitAngle + time * 0.25;
+mesh.position.lerp(new THREE.Vector3(Math.cos(angle)*ud.orbitRadius, ud.orbitY, Math.sin(angle)*ud.orbitRadius), 0.05);
+mesh.lookAt(0, ud.orbitY, 0);
+mesh.scale.lerp(new THREE.Vector3(1, 1, 1), 0.05);
+mesh.material.opacity = 0.9;
+} else if (targetState === 'FOCUS' && i === currentFocusIdx) {
+mesh.position.lerp(new THREE.Vector3(0, 100, 380), 0.08);
+mesh.rotation.y = Math.sin(time * 0.5) * 0.1;
+mesh.rotation.x = 0;
+mesh.rotation.z = 0;
+mesh.scale.lerp(new THREE.Vector3(2.2, 2.2, 2.2), 0.08);
+mesh.material.opacity = 1.0;
+} else {
+mesh.position.lerp(ud.scatterPos, 0.03);
+mesh.rotation.y += 0.01;
+const scale = (targetState === 'SCATTER' && i === currentFocusIdx) ? 0.8 : 0.4;
+mesh.scale.lerp(new THREE.Vector3(scale, scale, scale), 0.05);
+mesh.material.opacity = (targetState === 'FOCUS') ? 0.15 : 0.6;
+}
+});
+}
+
+function onWindowResize() {
+camera.aspect = window.innerWidth / window.innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Calculator</title>
+</head>
+<style>
+    table {
+        margin-left: auto;
+        margin-right: auto;
+        border: 2px solid black;
+    }
+    input[type="button"] {
+        width: 100%;
+        padding: 30px 30px;
+        background-color: rgb(0, 183, 255);
+        color: black;
+        font-size: 32px;
+    }
+    input[type="text"] {
+        padding: 30px 30px;
+        font-size: 28px;
+        border: 2px solid white;
+    }
+</style>
+<body>
+    <h1 style="text-align:center;">Calculator App</h1>
+
+    <!-- Calculator Table -->
+    <table id="calculator">
+        <tr>
+            <td colspan="3"><input type="text" id="outcome"></td>
+            <td><input type="button" value="clear" onclick="clearDisplay()" /></td>
+        </tr>
+        <tr>
+            <td><input type="button" value="1" onclick="change('1')"></td>
+            <td><input type="button" value="2" onclick="change('2')"></td>
+            <td><input type="button" value="3" onclick="change('3')"></td>
+            <td><input type="button" value="+" onclick="change('+')"></td>
+        </tr>
+        <tr>
+            <td><input type="button" value="4" onclick="change('4')"></td>
+            <td><input type="button" value="5" onclick="change('5')"></td>
+            <td><input type="button" value="6" onclick="change('6')"></td>
+            <td><input type="button" value="-" onclick="change('-')"></td>
+        </tr>
+        <tr>
+            <td><input type="button" value="7" onclick="change('7')"></td>
+            <td><input type="button" value="8" onclick="change('8')"></td>
+            <td><input type="button" value="9" onclick="change('9')"></td>
+            <td><input type="button" value="*" onclick="change('*')"></td>
+        </tr>
+        <tr>
+            <td><input type="button" value="0" onclick="change('0')"></td>
+            <td><input type="button" value="." onclick="change('.')"></td>
+            <td><input type="button" value="=" onclick="solve()"></td>
+            <td><input type="button" value="/" onclick="change('/')"></td>
+        </tr>
+        <tr>
+            <td><input type="button" value="π" onclick="insertPi()"></td>
+            <td><input type="button" value="^" onclick="change('**')"></td>
+            <td><input type="button" value="Mean" onclick="calculateMean()"></td>
+            <td><input type="button" value="Median" onclick="calculateMedian()"></td>
+        </tr>
+    </table>
+
+   
+    <div style="text-align: center; margin-top: 20px;">
+        <input type="file" id="fileToLoad">
+        <input type="button" value="Load Selected" onclick="checkFileProperty()">
+        <p id="Message"></p>
+        <textarea id="fileInput" rows="10" cols="50" style="display: none;"></textarea>
+    </div>
+
+    <script src="js/saveText.js"></script>
+    <script src="js/readTextArea.js"></script>
+    <script>
+        function change(val) {
+            document.getElementById("outcome").value += val;
+        }
+
+        function clearDisplay() {
+            document.getElementById("outcome").value = "";
+        }
+
+        function solve() {
+            let outcome = document.getElementById("outcome").value;
+            try {
+                document.getElementById("outcome").value = eval(outcome);
+            } catch (e) {
+                document.getElementById("outcome").value = "Error";
+            }
+        }
+
+        function insertPi() {
+            document.getElementById("outcome").value += Math.PI;
+        }
+
+        function calculateMean() {
+            let arr = splitFunction();
+            let sum = arr.reduce((a, b) => a + parseFloat(b), 0);
+            let mean = sum / arr.length;
+            document.getElementById("outcome").value = mean;
+        }
+
+        function calculateMedian() {
+            let arr = splitFunction().map(Number).sort((a, b) => a - b);
+            let median;
+            if (arr.length % 2 === 0) {
+                median = (arr[arr.length / 2 - 1] + arr[arr.length / 2]) / 2;
+            } else {
+                median = arr[(arr.length - 1) / 2];
+            }
+            document.getElementById("outcome").value = median;
+        }
+    </script>
+</body>
+</html>

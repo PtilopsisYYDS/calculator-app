@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Rectangle Bouncing</title>
+    <style>
+        canvas {
+            border: 1px solid #000000;
+        }
+    </style>
+</head>
+<body>
+<h1>Rectangle Bouncing Animation</h1>
+
+<canvas id="myCanvas" height="500px" width="500px"></canvas>
+
+<script>
+var canvas = document.getElementById("myCanvas");
+var ctx = canvas.getContext("2d");
+
+
+let Rectangle = {
+    x: 20,
+    y: 20,
+    width: 150,
+    height: 100,
+    dx: 5, 
+    dy: 5, 
+
+    drawRectangle: function() {
+        ctx.beginPath();
+        ctx.rect(Rectangle.x, Rectangle.y, Rectangle.width, Rectangle.height);
+        Rectangle.outerLine();
+        Rectangle.fillColor();
+        ctx.stroke();
+    },
+
+    outerLine: function() {
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = '#003300';
+    },
+
+    fillColor: function() {
+        ctx.fillStyle = 'red';
+        ctx.fill();
+    },
+
+    update: function() {
+      
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        
+        Rectangle.drawRectangle();
+
+       
+        Rectangle.x += Rectangle.dx;
+        Rectangle.y += Rectangle.dy;
+
+       
+        if (Rectangle.x + Rectangle.width > canvas.width || Rectangle.x < 0) {
+            Rectangle.dx = -Rectangle.dx; 
+        }
+        if (Rectangle.y + Rectangle.height > canvas.height || Rectangle.y < 0) {
+            Rectangle.dy = -Rectangle.dy; 
+        }
+
+        
+        requestAnimationFrame(Rectangle.update);
+    }
+};
+
+
+Rectangle.update();
+</script>
+
+</body>
+</html>
